@@ -4,18 +4,22 @@ import styles from './FileUpload.module.css';
 export default function FileUpload() {
   const [status, setStatus] = useState(null); // null | 'uploading' | 'success' | 'error'
   const [message, setMessage] = useState('');
-  const [selectedFile, setSelectedFile] = useState(null);
+  const [selectedFiles, setSelectedFiles] = useState([]);
   const [isDragOver, setIsDragOver] = useState(false);
   const inputRef = useRef(null);
 
-  const handleFile = (file) => {
-    if (!file) return;
-    if (file.type !== 'application/pdf') {
+  const handleFiles = (files) => {
+    const fileList = Array.from(files || []);
+    if (fileList.length === 0) return;
+
+    const invalidFiles = fileList.filter((file) => file.type !== 'application/pdf');
+    if (invalidFiles.length > 0) {
       setStatus('error');
       setMessage('Only PDF files are accepted.');
       return;
     }
-    setSelectedFile(file);
+
+    setSelectedFiles(fileList);
     setStatus(null);
     setMessage('');
   };
@@ -23,17 +27,17 @@ export default function FileUpload() {
   const handleDrop = (e) => {
     e.preventDefault();
     setIsDragOver(false);
-    handleFile(e.dataTransfer.files[0]);
+    handleFiles(e.dataTransfer.files);
   };
 
   const handleUpload = async () => {
-    if (!selectedFile) return;
+    if (selectedFiles.length === 0) return;
 
     setStatus('uploading');
     setMessage('');
 
     const formData = new FormData();
-    formData.append('file', selectedFile);
+    selectedFiles.forEach((file) => formData.append('files', file));
 
     try {
       const res = await fetch('/upload', { method: 'POST', body: formData });
@@ -45,7 +49,7 @@ export default function FileUpload() {
       } else {
         setStatus('success');
         setMessage(`✓ ${data.message} (${data.chunksStored} chunks stored)`);
-        setSelectedFile(null);
+        setSelectedFiles([]);
       }
     } catch {
       setStatus('error');
@@ -59,7 +63,7 @@ export default function FileUpload() {
 
       {/* Drop zone */}
       <div
-        className={`${styles.dropZone} ${isDragOver ? styles.dragOver : ''} ${selectedFile ? styles.hasFile : ''}`}
+        className={`${styles.dropZone} ${isDragOver ? styles.dragOver : ''} ${selectedFiles.length > 0 ? styles.hasFile : ''}`}
         onClick={() => inputRef.current?.click()}
         onDragOver={(e) => { e.preventDefault(); setIsDragOver(true); }}
         onDragLeave={() => setIsDragOver(false)}
@@ -67,27 +71,32 @@ export default function FileUpload() {
         role="button"
         tabIndex={0}
         onKeyDown={(e) => e.key === 'Enter' && inputRef.current?.click()}
-        aria-label="Click or drag a PDF to upload"
+        aria-label="Click or drag one or more PDFs to upload"
       >
         <input
           ref={inputRef}
           type="file"
           accept="application/pdf"
+          multiple
           className={styles.hiddenInput}
-          onChange={(e) => handleFile(e.target.files[0])}
+          onChange={(e) => handleFiles(e.target.files)}
         />
-        {selectedFile ? (
+        {selectedFiles.length > 0 ? (
           <>
             <span className={styles.fileIcon}>📄</span>
-            <span className={styles.fileName}>{selectedFile.name}</span>
-            <span className={styles.fileSize}>
-              {(selectedFile.size / 1024).toFixed(1)} KB
+            <span className={styles.fileName}>
+              {selectedFiles.length === 1 ? selectedFiles[0].name : `${selectedFiles.length} PDFs selected`}
             </span>
+            {selectedFiles.length === 1 && (
+              <span className={styles.fileSize}>
+                {(selectedFiles[0].size / 1024).toFixed(1)} KB
+              </span>
+            )}
           </>
         ) : (
           <>
             <span className={styles.uploadIcon}>⬆</span>
-            <span className={styles.dropText}>Click or drag a PDF here</span>
+            <span className={styles.dropText}>Click or drag PDFs here</span>
           </>
         )}
       </div>
@@ -96,7 +105,7 @@ export default function FileUpload() {
       <button
         className={styles.uploadBtn}
         onClick={handleUpload}
-        disabled={!selectedFile || status === 'uploading'}
+        disabled={selectedFiles.length === 0 || status === 'uploading'}
         aria-busy={status === 'uploading'}
       >
         {status === 'uploading' ? (

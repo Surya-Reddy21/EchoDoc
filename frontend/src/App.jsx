@@ -9,7 +9,7 @@ export default function App() {
     {
       id: 'welcome',
       role: 'assistant',
-      content: '👋 Welcome to Document Chat! Upload a PDF document above, then ask me anything about it.',
+      content: '👋 Welcome to Document Chat! Upload one or more PDF documents above, then ask me anything about them.',
     },
   ]);
   const [isAsking, setIsAsking] = useState(false);
