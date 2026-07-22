@@ -1,4 +1,6 @@
 import pool from '../db/pool.js';
+import logger from '../logger.js';
+import { vectorSearchDuration, vectorSearchResultsCount, dbErrorsTotal } from '../metrics.js';
 
 /**
  * Persists an array of chunks (with their embeddings) to the `documents` table.
@@ -26,8 +28,10 @@ export async function storeChunks(items) {
     }
 
     await client.query('COMMIT');
-    console.log(`[VectorStore] Stored ${items.length} chunks.`);
+    logger.info(`[VectorStore] Stored ${items.length} chunks.`);
   } catch (err) {
+    dbErrorsTotal.inc({ operation: 'insert' });
+    logger.error('[VectorStore] Insert failed:', { message: err.message, stack: err.stack });
     await client.query('ROLLBACK');
     throw err;
   } finally {
@@ -44,17 +48,28 @@ export async function storeChunks(items) {
  * @returns {Promise<Array<{ id: string; content: string; metadata: object }>>}
  */
 export async function similaritySearch(queryEmbedding, topK = 5) {
-  const vectorLiteral = `[${queryEmbedding.join(',')}]`;
+  const endTimer = vectorSearchDuration.startTimer();
 
-  const { rows } = await pool.query(
-    `SELECT id, content, metadata
-     FROM documents
-     ORDER BY embedding <=> $1::vector
-     LIMIT $2`,
-    [vectorLiteral, topK],
-  );
+  try {
+    const vectorLiteral = `[${queryEmbedding.join(',')}]`;
 
-  return rows;
+    const { rows } = await pool.query(
+      `SELECT id, content, metadata
+       FROM documents
+       ORDER BY embedding <=> $1::vector
+       LIMIT $2`,
+      [vectorLiteral, topK],
+    );
+
+    vectorSearchResultsCount.observe(rows.length);
+    return rows;
+  } catch (err) {
+    dbErrorsTotal.inc({ operation: 'search' });
+    logger.error('[VectorStore] Search failed:', { message: err.message, stack: err.stack });
+    throw err;
+  } finally {
+    endTimer();
+  }
 }
 
 /**

@@ -1,4 +1,6 @@
 import axios from 'axios';
+import logger from '../logger.js';
+import { llmInferenceDuration, llmTokensTotal, llmErrorsTotal } from '../metrics.js';
 
 const LLM_BASE_URL = process.env.LLM_BASE_URL || 'http://localhost:1234/v1';
 const LLM_MODEL    = process.env.LLM_MODEL    || 'local-model';
@@ -27,7 +29,9 @@ Question: ${question}
 
 Answer:`;
 
+  const endTimer = llmInferenceDuration.startTimer();
   let response;
+
   try {
     response = await axios.post(
       `${LLM_BASE_URL}/chat/completions`,
@@ -46,6 +50,9 @@ Answer:`;
       },
     );
   } catch (err) {
+    llmErrorsTotal.inc();
+    logger.error('[LLM] LM Studio request failed:', { message: err.message, stack: err.stack });
+
     if (err.code === 'ECONNREFUSED' || err.code === 'ECONNRESET') {
       const error = new Error(
         'Cannot reach LM Studio. Make sure it is running at ' + LLM_BASE_URL,
@@ -59,10 +66,24 @@ Answer:`;
       throw error;
     }
     throw err;
+  } finally {
+    endTimer();
+  }
+
+  const usage = response.data?.usage || null;
+  if (usage) {
+    if (typeof usage.prompt_tokens === 'number') {
+      llmTokensTotal.inc({ type: 'prompt' }, usage.prompt_tokens);
+    }
+    if (typeof usage.completion_tokens === 'number') {
+      llmTokensTotal.inc({ type: 'completion' }, usage.completion_tokens);
+    }
   }
 
   const answer = response.data?.choices?.[0]?.message?.content;
   if (!answer) {
+    llmErrorsTotal.inc();
+    logger.error('[LLM] LLM returned an unexpected response format.');
     throw new Error('LLM returned an unexpected response format.');
   }
 

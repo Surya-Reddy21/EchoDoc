@@ -1,4 +1,5 @@
 import pool from './pool.js';
+import logger from '../logger.js';
 
 /**
  * Initialises the database schema on startup.
@@ -11,7 +12,7 @@ import pool from './pool.js';
 export async function initDb() {
   const client = await pool.connect();
   try {
-    console.log('[DB] Running schema initialisation…');
+    logger.info('[DB] Running schema initialisation…');
 
     await client.query('BEGIN');
 
@@ -38,7 +39,7 @@ export async function initDb() {
     `);
 
     await client.query('COMMIT');
-    console.log('[DB] Schema initialisation complete.');
+    logger.info('[DB] Schema initialisation complete.');
   } catch (err) {
     await client.query('ROLLBACK');
     throw err;

@@ -1,4 +1,8 @@
 import pg from 'pg';
+import dotenv from 'dotenv';
+import logger from '../logger.js';
+
+dotenv.config({ path: '.env' });
 
 const { Pool } = pg;
 
@@ -18,7 +22,7 @@ const pool = new Pool({
 });
 
 pool.on('error', (err) => {
-  console.error('[DB Pool] Unexpected error on idle client:', err.message);
+  logger.error('[DB Pool] Unexpected error on idle client:', { message: err.message, stack: err.stack });
 });
 
 export default pool;

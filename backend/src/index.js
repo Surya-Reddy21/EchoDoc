@@ -1,12 +1,20 @@
 import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
+import logger from './logger.js';
 import { initDb } from './db/init.js';
+import { register } from './metrics.js';
 import uploadRouter from './routes/upload.js';
 import askRouter from './routes/ask.js';
 
 const app = express();
 const PORT = process.env.PORT || 3001;
+
+// ----------------- Metrics endpoint ─────────────────────────────────────────────
+app.get('/metrics', async (_req, res) => {
+  res.set('Content-Type', register.contentType);
+  res.end(await register.metrics());
+});
 
 // ── Middleware ─────────────────────────────────────────────────────────────────
 app.use(cors());
@@ -21,7 +29,7 @@ app.get('/health', (_req, res) => res.json({ status: 'ok' }));
 
 // ── Global error handler ───────────────────────────────────────────────────────
 app.use((err, _req, res, _next) => {
-  console.error('[Global Error]', err);
+  logger.error('[Global Error]', { message: err.message, stack: err.stack });
   res.status(500).json({ error: err.message || 'Internal server error' });
 });
 
@@ -30,10 +38,10 @@ async function bootstrap() {
   try {
     await initDb();
     app.listen(PORT, () => {
-      console.log(`✅ RAG backend running on http://localhost:${PORT}`);
+      logger.info(`✅ RAG backend running on http://localhost:${PORT}`);
     });
   } catch (err) {
-    console.error('❌ Failed to initialise database:', err.message);
+    logger.error('❌ Failed to initialise database:', { message: err.message, stack: err.stack });
     process.exit(1);
   }
 }

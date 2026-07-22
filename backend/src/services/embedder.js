@@ -1,4 +1,6 @@
 import { pipeline } from '@xenova/transformers';
+import logger from '../logger.js';
+import { embeddingDuration, embeddingErrorsTotal } from '../metrics.js';
 
 const MODEL_NAME = 'Xenova/all-MiniLM-L6-v2';
 
@@ -7,11 +9,11 @@ let _pipeline = null;
 
 async function getPipeline() {
   if (!_pipeline) {
-    console.log('[Embedder] Loading model…', MODEL_NAME);
+    logger.info(`[Embedder] Loading model… ${MODEL_NAME}`);
     _pipeline = await pipeline('feature-extraction', MODEL_NAME, {
       quantized: true,   // uses int8 quantized weights — smaller and faster
     });
-    console.log('[Embedder] Model ready.');
+    logger.info('[Embedder] Model ready.');
   }
   return _pipeline;
 }
@@ -23,13 +25,22 @@ async function getPipeline() {
  * @returns {Promise<number[]>} - The embedding as a plain JS number array.
  */
 export async function embed(text) {
-  const extractor = await getPipeline();
+  const endTimer = embeddingDuration.startTimer();
 
-  // mean_pooling + normalisation produces semantically rich sentence vectors
-  const output = await extractor(text, { pooling: 'mean', normalize: true });
+  try {
+    const extractor = await getPipeline();
 
-  // output.data is a Float32Array; convert to regular Array for pg compatibility
-  return Array.from(output.data);
+    // mean_pooling + normalisation produces semantically rich sentence vectors
+    const output = await extractor(text, { pooling: 'mean', normalize: true });
+
+    // output.data is a Float32Array; convert to regular Array for pg compatibility
+    return Array.from(output.data);
+  } catch (err) {
+    embeddingErrorsTotal.inc();
+    throw err;
+  } finally {
+    endTimer();
+  }
 }
 
 /**
@@ -46,7 +57,7 @@ export async function embedBatch(texts) {
         const embedding = await embed(text);
         return { text, embedding };
       } catch (err) {
-        console.error('[Embedder] Failed to embed chunk:', err.message);
+        logger.error('[Embedder] Failed to embed chunk:', { message: err.message, stack: err.stack });
         return null;
       }
     }),
